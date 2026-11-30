@@ -1973,6 +1973,9 @@ test.describe('interaction', () => {
     // keeps its tooltip once the pointer leaves.
     await page.evaluate(() => (document.activeElement as HTMLElement).blur());
     await cell(page, 7).scrollIntoViewIfNeeded();
+    // The rebuild can resize the stage, and the cells follow the box only after
+    // the layout's debounce: measure node 7 where it will be when tapped.
+    await settled(page);
     const box = await cell(page, 7).boundingBox();
     if (box === null) throw new Error('node 7 has no box');
     const [x, y] = [box.x + box.width / 2, box.y + box.height / 2];
