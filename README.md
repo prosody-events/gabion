@@ -86,6 +86,12 @@ that you can watch convergence resume. A panel on the right plots the
 cluster-wide disagreement decaying to zero, which is the anti-entropy
 curve the protocol produces.
 
+The [study dashboard](https://prosody-events.github.io/gabion/study/dashboard/)
+sits beside the simulator and shows the results of the gossip study. The study
+compares twelve gossip designs and their improved variants across 13 regimes,
+and you can pick the metric, regime and design to view. Each view has its own
+URL that you can share. The [study report](docs/study/report.md) describes the method.
+
 ## Contents
 
 - [Rate limiting in two minutes](#rate-limiting-in-two-minutes)
@@ -414,6 +420,7 @@ live under [`deploy/`](deploy).
 ## Further reading
 
 - [Interactive gossip simulator](https://prosody-events.github.io/gabion/) — the gabion runtime in a browser, for stepping through convergence interactively.
+- [Gossip study dashboard](https://prosody-events.github.io/gabion/study/dashboard/) — the gossip study's results by metric, regime and design; [`docs/study/README.md`](docs/study/README.md) explains how to rebuild it.
 - [`crates/gabion/README.md`](crates/gabion/README.md) — the library guide: operator knobs, sizing, zones, upgrading and what we measured.
 - [`crates/gabion/GOSSIP.md`](crates/gabion/GOSSIP.md) — the gossip protocol as built, and the wire format byte by byte.
 - [`crates/gabion/CRDT.md`](crates/gabion/CRDT.md) — design of the counter store, end to end.
