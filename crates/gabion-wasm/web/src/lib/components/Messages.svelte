@@ -394,6 +394,8 @@
         <p class="empty">
           {#if head !== null && head.total === 0}
             No messages yet · each wave of requests makes some: data to the sending node's zone and its gateways, relays into the other zones, then acknowledgements
+          {:else if head !== null && head.plainAcksHidden > 0 && !view.lostOnly && view.types === 0}
+            Only plain acks so far, which are hidden · an ack that carries nothing else says a node has the data it was sent
           {:else if view.types !== 0 || view.lostOnly}
             No {typeToken ?? 'lost'} messages among {scopeWords.replace('the messages', 'the')} · a gap report asks for a repeat after a packet is lost; the Packet loss scenario has them
           {:else}
@@ -511,6 +513,14 @@
       {#if !live && head.inFlightAll > head.inFlight && filter.scope.kind !== 'All'}
         · <b>{fmtCount(head.inFlightAll - head.inFlight)}</b> more in flight outside {pair !== null ? `node ${pair[0]} ↔ node ${pair[1]}` : `node ${selected}`}{/if}
       {#if head.total > head.kept} · the last <b>{fmtCount(head.kept)}</b> of <b>{fmtCount(head.total)}</b> are kept{/if}
+      <!-- Plain acks are left out by default, so data stays in view; the
+           status says how many and puts them back in one press. -->
+      {#if filter.plain_acks_hidden}
+        · <b>{fmtCount(head.plainAcksHidden)}</b> plain {head.plainAcksHidden === 1 ? 'ack' : 'acks'} hidden ·
+        <button class="btn-tertiary" onclick={() => setView({ plainAcksHidden: false })}>Show them</button>
+      {:else if pair === null && view.plainAcksHidden === false}
+        · <button class="btn-tertiary" onclick={() => setView({ plainAcksHidden: true })}>Hide plain acks</button>
+      {/if}
     </p>
   {/if}
 </div>

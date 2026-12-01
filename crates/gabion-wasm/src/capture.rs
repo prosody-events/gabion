@@ -293,6 +293,11 @@ pub struct Filter {
     pub types: u16,
     #[serde(default)]
     pub lost_only: bool,
+    /// Leave plain acks (an ack that carries nothing else and arrived) out
+    /// of the list, counting them as hidden: the page's default outside a
+    /// pair, so data is not pushed out of view by its acknowledgements.
+    #[serde(default)]
+    pub plain_acks_hidden: bool,
 }
 
 impl Default for Filter {
@@ -303,6 +308,7 @@ impl Default for Filter {
             },
             types: 0,
             lost_only: false,
+            plain_acks_hidden: false,
         }
     }
 }
@@ -358,6 +364,8 @@ struct View {
     shown: u32,
     shown_lost: u32,
     shown_bytes: u64,
+    /// Plain acks in scope that the filter hides.
+    plain_acks_hidden: u32,
 }
 
 impl View {
@@ -375,6 +383,7 @@ impl View {
             shown: 0,
             shown_lost: 0,
             shown_bytes: 0,
+            plain_acks_hidden: 0,
         }
     }
 
@@ -879,6 +888,15 @@ impl Capture {
         self.in_scope(seq)
             && TypeSet(filter.types).admits(self.role[slot], self.riders[slot], self.repeat[slot])
             && (!filter.lost_only || matches!(self.outcome[slot], Outcome::Lost(_)))
+            && !(filter.plain_acks_hidden && self.plain_ack(slot))
+    }
+
+    /// Whether the message in `slot` is a plain ack: an ack that carries no
+    /// other signal and was not lost.
+    fn plain_ack(&self, slot: usize) -> bool {
+        self.role[slot] == MessageRole::Ack
+            && self.riders[slot] == Riders::NONE
+            && !matches!(self.outcome[slot], Outcome::Lost(_))
     }
 
     /// Add `seq` into the view's counts.
@@ -889,6 +907,7 @@ impl Capture {
         let slot = self.slot(seq);
         let lost = matches!(self.outcome[slot], Outcome::Lost(_));
         let (role, riders, repeat) = (self.role[slot], self.riders[slot], self.repeat[slot]);
+        let hidden = self.view.filter.plain_acks_hidden && self.plain_ack(slot);
         let view = &mut self.view;
         view.scope_count += n;
         view.scope_lost += n * u32::from(lost);
@@ -899,7 +918,12 @@ impl Capture {
             }
         }
         let filter = view.filter;
-        if TypeSet(filter.types).admits(role, riders, repeat) && (!filter.lost_only || lost) {
+        if !(TypeSet(filter.types).admits(role, riders, repeat) && (!filter.lost_only || lost)) {
+            return;
+        }
+        if hidden {
+            view.plain_acks_hidden += n;
+        } else {
             view.shown += n;
             view.shown_lost += n * u32::from(lost);
             view.shown_bytes += u64::from(n) * u64::from(self.wire_len[slot]);
@@ -985,6 +1009,7 @@ impl Capture {
             head[fixed.len() + i] = f64::from(view.counts[i]);
             head[fixed.len() + n + i] = f64::from(view.lost[i]);
         }
+        head[fixed.len() + 2 * n] = f64::from(view.plain_acks_hidden);
         let end = first
             .saturating_add(count.min(MAX_ROWS) as u64)
             .min(view.len);
