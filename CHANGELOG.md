@@ -1,5 +1,25 @@
 # Changelog
 
+## [0.5.0](https://github.com/prosody-events/gabion/compare/v0.4.0...v0.5.0) (2026-12-01)
+
+
+### Features
+
+* **viz:** draw the frame's body and keep the Messages view still ([#151](https://github.com/prosody-events/gabion/issues/151)) ([fc60535](https://github.com/prosody-events/gabion/commit/fc6053560ce3f6544542ec4b7c970f1625dc7fc8))
+* **viz:** give the selected message room in a narrow pane ([#154](https://github.com/prosody-events/gabion/issues/154)) ([94250f6](https://github.com/prosody-events/gabion/commit/94250f652b8daa325bbaba84d8d35a6417968cef))
+* **viz:** keep a Send's data in view by hiding plain acks ([#153](https://github.com/prosody-events/gabion/issues/153)) ([ca663cf](https://github.com/prosody-events/gabion/commit/ca663cfa435a4d4120730be345d3d4c375e927c9))
+
+
+### Tests
+
+* **viz:** run the Rate limiting story on the test's own clock ([#152](https://github.com/prosody-events/gabion/issues/152)) ([6d2b238](https://github.com/prosody-events/gabion/commit/6d2b2384a6847a8cc245b139315c0ed8a78f6a87))
+* **viz:** wait for the settled layout before tapping node 7 ([#148](https://github.com/prosody-events/gabion/issues/148)) ([69f105e](https://github.com/prosody-events/gabion/commit/69f105e50898afae34179c34c78e38410d56fe8d))
+
+
+### Build / CI
+
+* **wasm:** upload the Pages artifact from the build job ([#150](https://github.com/prosody-events/gabion/issues/150)) ([48d4ebf](https://github.com/prosody-events/gabion/commit/48d4ebfab025b358cbd07a9056db55b9e1f5d579))
+
 ## [0.4.0](https://github.com/prosody-events/gabion/compare/v0.3.2...v0.4.0) (2026-11-26)
 
 
