@@ -131,7 +131,7 @@ async function checkState(page: Page, where: string): Promise<string | null> {
 
 /** Wait until the line names something to press, checking each wait's meter
  *  never falls (A54). */
-async function untilNext(page: Page, where: string, timeout = 60_000): Promise<void> {
+async function untilNext(page: Page, where: string, timeout = 60_000, wait: () => Promise<void> = () => page.waitForTimeout(100)): Promise<void> {
   const deadline = Date.now() + timeout;
   let last = -1;
   let reason = '';
@@ -150,7 +150,7 @@ async function untilNext(page: Page, where: string, timeout = 60_000): Promise<v
       expect(now, `${where}: the meter never falls in "${clause}"`).toBeGreaterThanOrEqual(last);
       last = now;
     }
-    await page.waitForTimeout(100);
+    await wait();
   }
 }
 
@@ -195,7 +195,21 @@ async function recordTemplates(page: Page): Promise<void> {
 
 test('Rate limiting, state by state (A40, A49, A18, A54, A56, A19)', async ({ page }, info) => {
   test.setTimeout(240_000);
+  // The page's clock is the test's: once the page has opened, time stands
+  // still while the test reads and presses, and runs in 100 ms steps only
+  // while it waits for the next action. The sliding-window act counts its
+  // Sends against the window, so on the wall clock a slow runner's checks
+  // let the oldest Send leave before the refusal and the act never ended.
+  await page.clock.install();
   await open(page);
+  await page.clock.pauseAt((await page.evaluate(() => Date.now())) + 500);
+  // A wait gives up after 60 s of the page's time, not the runner's: a
+  // loaded runner takes longer per step but takes the same steps.
+  let ticks = 0;
+  const tick = async (): Promise<void> => {
+    if (++ticks > 600) throw new Error('60 simulated seconds passed with no next action');
+    await page.clock.runFor(100);
+  };
   // Rate limiting is the page's default: it opens there, at nothing counted.
   await expect(presetButton(page, 'Rate limiting')).toHaveAttribute('aria-current', 'true');
   await expect(page.locator('[data-template]')).toHaveAttribute('data-template', 'rl-0');
@@ -219,7 +233,8 @@ test('Rate limiting, state by state (A40, A49, A18, A54, A56, A19)', async ({ pa
   let strata = 0;
   for (let step = 0; step < 60; step++) {
     const where = `${info.project.name}, state ${step}`;
-    await untilNext(page, where);
+    ticks = 0;
+    await untilNext(page, where, Number.POSITIVE_INFINITY, tick);
     if (pressed.includes('Play')) strata = Math.max(strata, await strataOf());
     const label = await checkState(page, where);
     if (label === null) continue;
