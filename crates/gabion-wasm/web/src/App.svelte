@@ -1415,6 +1415,7 @@
                     nodes={cluster.nodes}
                     zones={cluster.zones}
                     cutWords={(src, dst) => cutWordsOf(r, src, dst)}
+                    rule={{ limit, windowMs: r.applied.rule_window_ms }}
                     onPreview={(node) => (namedId = node)}
                   />
                 </div>

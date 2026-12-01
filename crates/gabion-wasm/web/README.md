@@ -305,9 +305,26 @@ the same pair's kept messages.
 Each message has one role, read once from its header (`MessageRole::of`), and
 riders for its other signals; the stage draws the role's mark: data an
 arrowhead, an answer a dot, an ask (probe, sweep request) a ring, a gap report
-a square. The frame (`lib/frame.ts`) mirrors `write_header` field by field;
-`tests/messages.spec.ts` checks every byte of a real packet belongs to exactly
-one field and each field reads the engine's decoded value.
+a square. The frame (`lib/frame.ts`) mirrors `write_header` field by field
+and the body entry by entry: each dictionary's length and ids, then one field
+per cell in each column. The diagram draws header and body on one 16-byte
+scale, a group per body section; `tests/messages.spec.ts` checks every byte of
+a real packet belongs to exactly one field and each field, header and cell
+alike, reads the engine's decoded value.
+
+The frame reads like a packet inspector's three linked panes: the cells table,
+the field boxes and the hex. Pointing at a box or a byte previews its field on
+the field line; clicking selects it, which marks its bytes in the hex, opened
+and scrolled to them, until it is clicked again. A slot and the dictionary id
+it names light each other (dashed), and a cells-table row lights its cell's
+bytes and the two ids it names.
+
+Nothing moves under the pointer. The field line is three one-line rows,
+whatever it reads, so crossing the boxes never shifts them; the hex scrolls
+within itself; the pair button turns into its own way back in place; where a
+node's two button groups wrap, every scope keeps their two lines; and the list
+stops following the newest while the pointer is on it, counting what arrives
+as newer in a note over its foot until the pointer leaves.
 
 ## Fonts
 

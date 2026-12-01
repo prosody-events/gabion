@@ -42,6 +42,7 @@
     nodes,
     zones,
     cutWords,
+    rule,
     onPreview,
   }: {
     sim: Sim;
@@ -56,6 +57,8 @@
     zones: ZoneView[];
     /** The words for the cut a lost message's link was under, if any. */
     cutWords: (src: number, dst: number) => string | undefined;
+    /** The run's one rule, which every rule id in a frame names. */
+    rule: { limit: number; windowMs: number };
     onPreview: (node: number | null) => void;
   } = $props();
 
@@ -81,6 +84,13 @@
   let stale = $state(false);
   let scroller = $state<HTMLDivElement>();
   let hovered = $state<number | null>(null);
+  /** Whether the pointer is on the list: rows never slide under it, and what
+   *  arrives meanwhile is counted as newer until it leaves. */
+  let held = $state(false);
+  function release(): void {
+    held = false;
+    if (following && newer > 0) follow();
+  }
   let width = $state(348);
 
   /** Below this content width the list drops its time column (the
@@ -145,7 +155,7 @@
     }
     frame = 0;
     lastRead = now;
-    if (following) follow();
+    if (following && !held) follow();
     else {
       const len = sim.messageRows(0, 0).rows[2];
       newer = Math.max(len - (first + VISIBLE), 0);
@@ -353,10 +363,20 @@
     {/if}
     <span class="message">Message</span>
   </div>
+  <div class="list-box">
+  {#if newer > 0 && (!following || held)}
+    <!-- Over the list's foot, so its coming and going moves nothing. -->
+    <p class="newer">
+      <b>{fmtCount(newer)}</b> newer · <button class="btn-tertiary" onclick={() => ((following = true), (held = false), follow())}>Jump to the newest</button>
+    </p>
+  {/if}
   <div
     class="list"
+    role="presentation"
     bind:this={scroller}
     onscroll={onScroll}
+    onpointerenter={(e) => (held = e.pointerType === 'mouse')}
+    onpointerleave={release}
     style:height={`${VISIBLE * ROW_PX}px`}
   >
     <div
@@ -457,6 +477,7 @@
       {/each}
     </div>
   </div>
+  </div>
 
   <div class="message-bottom">
     {#if detail !== null}
@@ -466,8 +487,10 @@
         zoneName={zoneOf}
         {stale}
         pairShown={pair !== null && ((pair[0] === detail.src && pair[1] === detail.dst) || (pair[0] === detail.dst && pair[1] === detail.src))}
+        {rule}
         onFollow={follow_link}
         onPair={(a, b) => setView({ scope: { kind: 'pair', pair: [a, b], under: selected } })}
+        onUnpair={{ node: selected, leave: () => setView({ scope: { kind: 'node' } }) }}
         {onPreview}
       />
     {:else if head !== null}
@@ -488,9 +511,6 @@
       {#if !live && head.inFlightAll > head.inFlight && filter.scope.kind !== 'All'}
         · <b>{fmtCount(head.inFlightAll - head.inFlight)}</b> more in flight outside {pair !== null ? `node ${pair[0]} ↔ node ${pair[1]}` : `node ${selected}`}{/if}
       {#if head.total > head.kept} · the last <b>{fmtCount(head.kept)}</b> of <b>{fmtCount(head.total)}</b> are kept{/if}
-      {#if !following && newer > 0}
-        <span class="newer"><b>{fmtCount(newer)}</b> newer · <button class="btn-tertiary" onclick={() => ((following = true), follow())}>Jump to the newest</button></span>
-      {/if}
     </p>
   {/if}
 </div>
@@ -764,8 +784,30 @@
     font-variant-numeric: tabular-nums;
   }
 
+  .list-box {
+    position: relative;
+  }
+
   .newer {
-    float: right;
+    position: absolute;
+    right: 0;
+    bottom: 4px;
+    z-index: 1;
+    margin: 0;
+    padding: 0 0 0 8px;
+    border-radius: 4px;
+    background: var(--color-panel);
+    box-shadow: 0 0 0 1px var(--color-border-line);
+    font-size: var(--font-size-caption-sm);
+    color: var(--color-fg-muted);
+  }
+
+  /* Where one node's two button groups wrap, every scope keeps the two
+     lines, so changing scope never moves the list. */
+  @container messages (width < 340px) {
+    .way-row {
+      min-height: 64px;
+    }
   }
 
   /* Keep in step with NARROW: the time column gives way to the message. */

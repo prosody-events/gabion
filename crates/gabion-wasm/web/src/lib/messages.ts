@@ -354,6 +354,13 @@ export function riderWords(riders: number, repeat: ListedRepeat | undefined, zon
 /** An instant in seconds with three decimals: "3.005". */
 export const fmtInstant = (ms: number): string => (ms / 1000).toFixed(3);
 
+/** A 32-nibble hex id, shortened as the page prints ids: no leading zeros,
+ *  its first four nibbles, then an ellipsis. */
+export function shortId(hex: string): string {
+  const id = hex.replace(/^0+/, '') || '0';
+  return id.length > 4 ? `${id.slice(0, 4)}…` : id;
+}
+
 /** A signed offset: "+312 ms", "−5 ms". */
 export const fmtOffset = (ms: number): string => `${ms < 0 ? '−' : '+'}${Math.abs(Math.round(ms))} ms`;
 

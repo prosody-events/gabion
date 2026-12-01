@@ -15,7 +15,40 @@ export interface Field {
   readonly wire: string;
   /** One sentence, at most 50 characters, for the field line. */
   readonly says: string;
+  /** The body section it belongs to; absent for the header's fields. */
+  readonly section?: Section;
+  /** Its place in its section: the dictionary entry or the cell. */
+  readonly index?: number;
 }
+
+/** The body's sections, in byte order: two dictionaries, each its length then
+ *  its 16-byte ids, then one column per cell field. */
+export type Section =
+  | 'rule-count'
+  | 'rule'
+  | 'node-count'
+  | 'node'
+  | 'rule-slot'
+  | 'key'
+  | 'bucket'
+  | 'node-slot'
+  | 'node-start'
+  | 'updated'
+  | 'count';
+
+/** The sections that hold one entry per cell, and each cell's bytes in them. */
+export const CELL_COLUMNS: readonly { section: Section; len: number; plain: string; wire: string; says: string }[] = [
+  { section: 'rule-slot', len: 1, plain: 'rule of cell', wire: 'rule_slot', says: 'The cell’s rule, by its place.' },
+  { section: 'key', len: 16, plain: 'key of cell', wire: 'key_hash', says: 'The cell’s key.' },
+  { section: 'bucket', len: 4, plain: 'second of cell', wire: 'bucket', says: 'The cell’s window second.' },
+  { section: 'node-slot', len: 1, plain: 'counting node of cell', wire: 'node_slot', says: 'The node that counted it, by its place.' },
+  { section: 'node-start', len: 4, plain: 'counting node’s start', wire: 'origin_incarnation', says: 'Which start of that node counted it.' },
+  { section: 'updated', len: 8, plain: 'last updated', wire: 'last_update_millis', says: 'When that node last changed it.' },
+  { section: 'count', len: 4, plain: 'count of cell', wire: 'count', says: 'The cell’s total: the larger is kept.' },
+];
+
+/** Bytes one cell takes across the columns. */
+export const CELL_LEN = CELL_COLUMNS.reduce((s, c) => s + c.len, 0);
 
 export const HEADER_LEN = 86;
 
@@ -73,30 +106,50 @@ export function readLe(bytes: readonly number[], at: number, len: number): bigin
   return v;
 }
 
-/** The body's sections for a packet of `n` cells: the two dictionaries' sizes
- *  are read from the body itself. */
+/** The body's fields for a packet of `n` cells, in byte order: each
+ *  dictionary's length, then each of its ids, then each cell's entry in each
+ *  column. The dictionaries' lengths are read from the body itself. */
 export function bodyFields(bytes: readonly number[], n: number): Field[] {
   if (n === 0 || bytes.length <= HEADER_LEN) return [];
   let at = HEADER_LEN;
-  const rules = bytes[at] ?? 0;
   const out: Field[] = [];
-  const push = (id: string, len: number, plain: string, wire: string, says: string): void => {
-    out.push({ id, at, len, plain, wire, says });
-    at += len;
+  const push = (f: Omit<Field, 'at'>): void => {
+    out.push({ ...f, at });
+    at += f.len;
   };
-  push('rule-count', 1, 'rules', 'rule_dict_len', 'How many rules the cells name.');
-  push('rules', 16 * rules, 'rule ids', 'rule_dict', 'The rules’ ids, once each.');
-  const nodes = bytes[at] ?? 0;
-  push('node-count', 1, 'nodes', 'node_dict_len', 'How many counting nodes the cells name.');
-  push('nodes', 16 * nodes, 'node ids', 'node_dict', 'The counting nodes’ ids, once each.');
-  push('rule-slot', n, 'rule of each cell', 'rule_slot', 'Each cell’s rule, by its place.');
-  push('key', 16 * n, 'key of each cell', 'key_hash', 'Each cell’s key.');
-  push('bucket', 4 * n, 'second of each cell', 'bucket', 'Each cell’s window second.');
-  push('node-slot', n, 'counting node of each cell', 'node_slot', 'The node that counted each cell, by its place.');
-  push('origin-start', 4 * n, 'counting node’s start', 'origin_incarnation', 'Which start of the counting node counted it.');
-  push('updated', 8 * n, 'last updated', 'last_update_millis', 'When the counting node last changed it.');
-  push('count', 4 * n, 'count of each cell', 'count', 'Each cell’s total: the larger is kept.');
+  const dictionary = (what: 'rule' | 'node', says: string, entry: string): void => {
+    const len = bytes[at] ?? 0;
+    push({ id: `${what}-count`, section: `${what}-count`, len: 1, plain: `${what}s`, wire: `${what}_dict_len`, says });
+    for (let i = 0; i < len; i++) {
+      push({ id: `${what}-${i}`, section: what, index: i, len: 16, plain: `${what} ${i}`, wire: `${what}_dict[${i}]`, says: entry });
+    }
+  };
+  dictionary('rule', 'How many rules the cells name.', 'A rule’s id, written once.');
+  dictionary('node', 'How many counting nodes the cells name.', 'A counting node’s id, written once.');
+  for (const c of CELL_COLUMNS) {
+    for (let i = 0; i < n; i++) {
+      push({ id: `${c.section}-${i}`, section: c.section, index: i, len: c.len, plain: `${c.plain} ${i}`, wire: `${c.wire}[${i}]`, says: c.says });
+    }
+  }
   return out;
+}
+
+/** The fields the diagram links to `f`: a slot and the dictionary entry it
+ *  names, both ways. */
+export function linked(fields: readonly Field[], bytes: readonly number[], f: Field): Field[] {
+  const slotOf = (s: Field) => (s.section === 'rule-slot' ? 'rule' : s.section === 'node-slot' ? 'node' : undefined);
+  const dict = slotOf(f);
+  if (dict !== undefined) return fields.filter((e) => e.section === dict && e.index === bytes[f.at]);
+  if (f.section === 'rule' || f.section === 'node') {
+    return fields.filter((s) => slotOf(s) === f.section && bytes[s.at] === f.index);
+  }
+  return [];
+}
+
+/** Every field of cell `i`, and the dictionary entries its slots name. */
+export function cellFields(fields: readonly Field[], bytes: readonly number[], i: number): Field[] {
+  const own = fields.filter((f) => f.index === i && CELL_COLUMNS.some((c) => c.section === f.section));
+  return [...own, ...own.flatMap((f) => linked(fields, bytes, f))];
 }
 
 /** The field that owns byte `i`, header and body alike. */
