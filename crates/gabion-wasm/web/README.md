@@ -331,7 +331,10 @@ whatever it reads, so crossing the boxes never shifts them; the hex scrolls
 within itself; the pair button turns into its own way back in place; where a
 node's two button groups wrap, every scope keeps their two lines; and the list
 stops following the newest while the pointer is on it, counting what arrives
-as newer in a note over its foot until the pointer leaves.
+as newer in a note over its foot until the pointer leaves. In a pane narrower
+than 300 px, where the selected message's words wrap, the list shows five rows
+instead of eight and the status keeps two lines; both follow the pane's width,
+never what is selected.
 
 ## Fonts
 
