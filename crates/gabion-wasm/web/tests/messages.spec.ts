@@ -1,8 +1,8 @@
 import { expect, test as base, type Page } from '@playwright/test';
-import { HEADER_FIELDS, HEADER_LEN, bodyFields, readLe } from '../src/lib/frame';
+import { CELL_LEN, HEADER_FIELDS, HEADER_LEN, bodyFields, cellFields, readLe } from '../src/lib/frame';
 import type { MessageDetail } from '../src/lib/messages';
 import type { EventBatch } from '../src/lib/sim/types';
-import { send } from './drive';
+import { send, sendButton } from './drive';
 
 // The Messages view of the detail pane (the network inspector): every message
 // the cluster sent, one row each, read from the engine's capture.
@@ -126,6 +126,25 @@ test('a selected message reads as its frame', async ({ page }) => {
     expect(d.header.flags).toBe(d.bytes[7]);
     if (d.header.range !== undefined) expect([read('lower'), read('upper')]).toEqual(d.header.range);
     expect(d.bytes.length >= HEADER_LEN).toBe(true);
+
+    // Each cell's fields read the engine's decoded cell, its slots naming
+    // the dictionary entries the engine resolved.
+    const body = bodyFields(d.bytes, d.header.cells);
+    const at = (id: string) => body.find((f) => f.id === id)!;
+    const num = (id: string) => Number(readLe(d.bytes, at(id).at, at(id).len));
+    const hex = (id: string) => readLe(d.bytes, at(id).at, 16).toString(16).padStart(32, '0');
+    for (const [i, c] of d.cells.entries()) {
+      expect(hex(`rule-${num(`rule-slot-${i}`)}`), `${role}: cell ${i}'s rule`).toBe(c.rule);
+      expect(hex(`key-${i}`), `${role}: cell ${i}'s key`).toBe(c.key);
+      expect(num(`bucket-${i}`)).toBe(c.bucket);
+      expect(num(`count-${i}`)).toBe(c.count);
+      expect(num(`node-start-${i}`)).toBe(c.incarnation);
+      expect(num(`updated-${i}`)).toBe(c.updated_ms);
+      const node = readLe(d.bytes, at(`node-${num(`node-slot-${i}`)}`).at, 16);
+      expect(Number(node / 256n), `${role}: cell ${i}'s counting node`).toBe(c.origin);
+      const lit = cellFields(body, d.bytes, i);
+      expect(lit.reduce((n, f) => n + f.len, 0), `${role}: cell ${i} lights its bytes and its two ids`).toBe(CELL_LEN + 32);
+    }
   }
 
   // Select an own-data row through the list, shown alone by its By type
@@ -136,7 +155,7 @@ test('a selected message reads as its frame', async ({ page }) => {
   await page.locator(`.messages .row[data-seq="${ownData.seq}"]`).click();
   await expect(page.locator('#message-title')).toContainText(`own data #${ownData.seq}`);
   await expect(page.locator('[data-field="message-sentence"]')).toContainText(`Node 0 sent node ${ownData.dst}`);
-  await expect(page.locator('.frame .grid [role="listitem"]')).toHaveCount(HEADER_FIELDS.length);
+  await expect(page.getByRole('list', { name: "The header's fields" }).getByRole('listitem')).toHaveCount(HEADER_FIELDS.length);
   await expect(page.locator('.frame .caption')).toContainText('header 86');
   await page.getByRole('button', { name: `See only node 0 ↔ node ${ownData.dst}` }).click();
   await expect(page.locator('[data-field="scope-chip"]')).toContainText(`node 0 ↔ node ${ownData.dst}`);
@@ -163,9 +182,14 @@ test('a pair is the selected message’s two nodes', async ({ page }) => {
   await page.getByRole('button', { name: `See only node ${src} ↔ node ${dst}` }).click();
   await expect(page.locator('[data-field="scope-chip"]')).toContainText(`node ${src} ↔ node ${dst}`);
   await expect(page.locator('.messages .row.selected')).toHaveAttribute('data-seq', String(seq));
-  await expect(page.getByRole('button', { name: /^See only/ })).toHaveCount(0);
+
   await expect(page.locator('.messages svg.ladder:not(.faded)').first()).toBeVisible();
   await expect(page.locator('.messages .list-head .lanes')).toHaveText(`node ${src}node ${dst}`);
+  // The pair button turned into its way back, in the same place.
+  const back = page.getByRole('button', { name: "See all of node 0's messages" });
+  await expect(back).toBeVisible();
+  await back.click();
+  await expect(page.getByRole('button', { name: `See only node ${src} ↔ node ${dst}` })).toBeVisible();
 });
 
 /** At 768 px the list's columns fit the pane: neither the Message head nor
@@ -184,4 +208,91 @@ test('the list fits a 768 px pane', async ({ page }) => {
       .map((el) => el.textContent);
   });
   expect(cut, 'the Message column cuts nothing').toEqual([]);
+});
+
+/** The body is drawn field by field on the header's scale; clicking a field
+ *  selects it, which keeps its bytes marked in the hex, opened there, until
+ *  it is clicked again; a slot lights the id it names, and a cells-table row
+ *  lights its cell's bytes. */
+test('a frame field is chosen and read in the bytes', async ({ page }) => {
+  await boot(page);
+  await tab(page, 'Messages').click();
+  await logMessages(page);
+  await send(page, 0);
+  const own = (await logged(page)).find((e) => e.role === 'OwnData' && e.dst !== 0)!;
+  await page.locator('.by-type [data-type="OwnData"] button').click();
+  await page.locator(`.messages .row[data-seq="${own.seq}"]`).click();
+  const d = (await page.evaluate((s) => window.sim!.selectMessage(s), own.seq)) as MessageDetail;
+  const body = bodyFields(d.bytes, d.header.cells);
+  await expect(page.getByRole('list', { name: "The body's fields" }).getByRole('listitem')).toHaveCount(body.length);
+
+  const hex = page.locator('.frame details.hex');
+  await expect(hex).not.toHaveAttribute('open');
+  const rule = page.locator('#field-rule-0');
+  await rule.click();
+  await expect(rule).toHaveAttribute('aria-pressed', 'true');
+  await expect(hex).toHaveAttribute('open');
+  await expect(page.locator('.dump .byte.selected')).toHaveCount(16);
+  // The dump scrolled itself, not the pane, to the field's first byte.
+  const inDump = await page.locator('.dump .byte.selected').first().evaluate((b) => {
+    const dump = b.closest('.dump') as HTMLElement;
+    const line = b.parentElement!;
+    return line.offsetTop >= dump.scrollTop && line.offsetTop + line.offsetHeight <= dump.scrollTop + dump.clientHeight;
+  });
+  expect(inDump, 'the selected bytes are in the dump’s view').toBe(true);
+  // The pointer leaving keeps the choice; the field line reads it.
+  await page.mouse.move(0, 0);
+  await expect(page.locator('.field-line code[data-wire]')).toHaveText('rule_dict[0]');
+  await expect(page.locator('.dump .byte.selected')).toHaveCount(16);
+  // The slots naming rule 0 are lit with it.
+  await expect(page.locator('.frame .box.lit[id^="field-rule-slot-"]')).toHaveCount(d.header.cells);
+  await rule.click();
+  await expect(rule).toHaveAttribute('aria-pressed', 'false');
+  await expect(page.locator('.dump .byte.selected')).toHaveCount(0);
+
+  // A cells-table row lights its cell's bytes and the two ids it names.
+  await page.locator('.cells tr[data-cell="0"]').hover();
+  await expect(page.locator('.dump .byte.lit')).toHaveCount(CELL_LEN + 32);
+});
+
+/** Nothing moves under the pointer: crossing the frame's boxes leaves every
+ *  box where it was, whatever the field line reads. */
+test('the frame holds still as the pointer crosses it', async ({ page }) => {
+  await boot(page);
+  await tab(page, 'Messages').click();
+  await logMessages(page);
+  await send(page, 0);
+  const own = (await logged(page)).find((e) => e.role === 'OwnData' && e.dst !== 0)!;
+  await page.locator('.by-type [data-type="OwnData"] button').click();
+  await page.locator(`.messages .row[data-seq="${own.seq}"]`).click();
+  // The grid's place in the pane's content, whatever the pane has scrolled.
+  const top = () =>
+    page.getByRole('list', { name: "The body's fields" }).evaluate((g) => {
+      const pane = g.closest('.message-bottom')!;
+      return g.getBoundingClientRect().top - pane.getBoundingClientRect().top + pane.scrollTop;
+    });
+  const at = await top();
+  for (const id of ['magic', 'cluster', 'own-ack', 'rule-0', 'key-0', 'count-0']) {
+    await page.locator(`#field-${id}`).hover();
+    expect(await top(), `pointing at ${id} moves nothing`).toBe(at);
+  }
+});
+
+/** The list holds still under the pointer: what arrives meanwhile is counted
+ *  as newer, and leaving the list shows it. */
+test('the list holds still under the pointer', async ({ page }) => {
+  await boot(page);
+  await tab(page, 'Messages').click();
+  await send(page, 0);
+  const list = page.locator('.messages .list');
+  const newest = () => list.locator('.row.message').evaluateAll((els) => Math.max(...els.map((el) => Number((el as HTMLElement).dataset.seq))));
+  await list.hover();
+  const before = await newest();
+  // Send without moving the pointer off the list.
+  await sendButton(page).dispatchEvent('click');
+  await expect(page.locator('.list-box .newer')).toContainText('newer');
+  expect(await newest(), 'no row slid in under the pointer').toBe(before);
+  await page.mouse.move(0, 0);
+  await expect(page.locator('.list-box .newer')).toHaveCount(0);
+  await expect.poll(newest).toBeGreaterThan(before);
 });

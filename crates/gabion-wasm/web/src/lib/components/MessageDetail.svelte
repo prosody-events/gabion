@@ -1,6 +1,6 @@
 <script lang="ts">
   import { fmtCount } from '../format';
-  import { RELATION_WORD, ROLE_WORD, fmtInstant, fmtOffset, lostWords, sentenceOf, type MessageDetail, type Says } from '../messages';
+  import { RELATION_WORD, ROLE_WORD, fmtInstant, fmtOffset, lostWords, sentenceOf, shortId, type MessageDetail, type Says } from '../messages';
   import FrameDiagram from './FrameDiagram.svelte';
   import InfoTip from './InfoTip.svelte';
 
@@ -12,8 +12,10 @@
     zoneName,
     stale,
     pairShown,
+    rule,
     onFollow,
     onPair,
+    onUnpair,
     onPreview,
   }: {
     detail: MessageDetail;
@@ -24,16 +26,20 @@
     stale: boolean;
     /** Whether the scope is already this message's pair. */
     pairShown: boolean;
+    /** The run's one rule, which every rule id in a frame names. */
+    rule: { limit: number; windowMs: number };
     onFollow: (seq: number) => void;
     onPair: (a: number, b: number) => void;
+    /** Leave the pair for the selected node's messages, named. */
+    onUnpair: { node: number; leave: () => void };
     onPreview: (node: number | null) => void;
   } = $props();
 
   const fate = $derived(detail.fate.kind === 'Lost' ? ` · lost: ${lostWords(detail.fate.by, detail.dst, detail.src, says.cut)}` : detail.fate.kind === 'InFlight' ? ' · in flight' : '');
-  const shortId = (hex: string): string => {
-    const id = hex.replace(/^0+/, '') || '0';
-    return id.length > 4 ? `${id.slice(0, 4)}…` : id;
-  };
+  /** The cells table's row under the pointer, and the cell of the frame's
+   *  previewed or selected field: each lights the other. */
+  let rowCell = $state<number | null>(null);
+  let frameCell = $state<number | null>(null);
   const names = (id: number) => ({
     onpointerenter: () => onPreview(id),
     onpointerleave: () => onPreview(null),
@@ -60,12 +66,16 @@
       {/each}
     </dl>
   {/if}
-  {#if !pairShown}
+  <!-- One button in one place: it turns into its own way back, so pressing
+       it never moves what follows. -->
+  {#if pairShown}
+    <button class="btn-secondary pair" onclick={onUnpair.leave} {...names(onUnpair.node)}>See all of node {onUnpair.node}'s messages</button>
+  {:else}
     <button class="btn-secondary pair" onclick={() => onPair(detail.src, detail.dst)} {...names(detail.dst)}
       >See only node {detail.src} ↔ node {detail.dst}</button
     >
   {/if}
-  <FrameDiagram {detail} name={says.name} zoneName={zoneName(detail.src)} />
+  <FrameDiagram {detail} name={says.name} zoneName={zoneName(detail.src)} {rule} cell={rowCell} onCell={(c) => (frameCell = c)} />
   {#if detail.cells.length > 0}
     <section class="cells" aria-labelledby="cells-title">
       <h3 class="title" id="cells-title">Cells</h3>
@@ -76,7 +86,12 @@
         </thead>
         <tbody>
           {#each detail.cells as c, i (i)}
-            <tr>
+            <tr
+              class:lit={frameCell === i || rowCell === i}
+              data-cell={i}
+              onpointerenter={() => (rowCell = i)}
+              onpointerleave={() => (rowCell = null)}
+            >
               <td>{c.origin === undefined ? 'unknown' : `node ${c.origin}`}</td>
               <td><InfoTip text={c.rule}><code>{shortId(c.rule)}</code></InfoTip></td>
               <td><InfoTip text={c.key}><code>{shortId(c.key)}</code></InfoTip></td>
@@ -176,5 +191,9 @@
 
   .num {
     text-align: right;
+  }
+
+  tr.lit td {
+    background: var(--chart-grid);
   }
 </style>
