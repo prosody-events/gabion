@@ -62,6 +62,7 @@ export interface MessageFilter {
   /** One bit per `TYPES` index; 0 lists every type. */
   types: number;
   lost_only: boolean;
+  plain_acks_hidden: boolean;
 }
 
 /** The view a reader chose, kept on the run: whose messages, which way and
@@ -73,6 +74,9 @@ export interface MessagesView {
   tier: TierFilter;
   types: number;
   lostOnly: boolean;
+  /** Whether plain acks are left out of the list where they may be: every
+   *  scope but a pair, unless acks are the types asked for. */
+  plainAcksHidden: boolean;
 }
 
 /** Whose messages: the selected node's, a pair's, or every node's. The node
@@ -80,7 +84,10 @@ export interface MessagesView {
  *  was set stays selected, and a new selection returns to the node scope. */
 export type ViewScope = { kind: 'node' } | { kind: 'pair'; pair: readonly [number, number]; under: number } | { kind: 'all' };
 
-export const FRESH_VIEW: MessagesView = { scope: { kind: 'node' }, way: 'Both', pairWay: 'Both', tier: 'Any', types: 0, lostOnly: false };
+export const FRESH_VIEW: MessagesView = { scope: { kind: 'node' }, way: 'Both', pairWay: 'Both', tier: 'Any', types: 0, lostOnly: false, plainAcksHidden: true };
+
+/** The By type bit of plain acks' type. */
+const ACK_TYPE = 1 << TYPES.indexOf('Ack');
 
 /** The engine's filter for `view` with `selected` the selected node. */
 export function filterOf(view: MessagesView, selected: number): MessageFilter {
@@ -91,7 +98,10 @@ export function filterOf(view: MessagesView, selected: number): MessageFilter {
       : v.kind === 'pair' && v.under === selected
         ? { kind: 'Pair', pair: [v.pair[0], v.pair[1]], way: view.pairWay }
         : { kind: 'Node', node: selected, way: view.way, tier: view.tier };
-  return { scope, types: view.types, lost_only: view.lostOnly };
+  // A pair's ladder needs its acks to show each round trip; asking for acks
+  // by type asks for them all.
+  const plain_acks_hidden = view.plainAcksHidden && scope.kind !== 'Pair' && (view.types & ACK_TYPE) === 0;
+  return { scope, types: view.types, lost_only: view.lostOnly, plain_acks_hidden };
 }
 
 /** What a message's sending came to. */
@@ -215,6 +225,8 @@ export interface Head {
   scopeLost: number;
   counts: readonly number[];
   lost: readonly number[];
+  /** Plain acks in scope that the filter leaves out of the list. */
+  plainAcksHidden: number;
 }
 
 export function headOf(r: Float64Array): Head {
@@ -233,6 +245,7 @@ export function headOf(r: Float64Array): Head {
     scopeLost: r[10],
     counts: Array.from(r.subarray(11, 11 + n)),
     lost: Array.from(r.subarray(11 + n, 11 + 2 * n)),
+    plainAcksHidden: r[11 + 2 * n],
   };
 }
 

@@ -310,6 +310,7 @@ fn the_filter_scopes_and_counts() {
         },
         types: 0,
         lost_only: false,
+        plain_acks_hidden: false,
     });
     capture.write_rows(0, 64);
     let head = &capture.rows()[..HEAD_SLOTS];
@@ -336,11 +337,72 @@ fn the_filter_scopes_and_counts() {
                 .position(|&t| t == MessageType::GapReport)
                 .unwrap(),
         lost_only: false,
+        plain_acks_hidden: false,
     });
     capture.write_rows(0, 64);
     let head = &capture.rows()[..HEAD_SLOTS];
     assert_eq!([head[2], head[8], head[9]], [1.0, 1.0, 2.0]);
     assert!(Pair::new(3, 3).is_none());
+}
+
+/// Hiding plain acks leaves out only an arrived ack that carries nothing
+/// else: a lost ack and an ack with a gap report stay listed, the hidden are
+/// counted in the head, the By type counts keep them, and asking for acks
+/// alone lists them all.
+#[test]
+fn hiding_plain_acks_leaves_the_rest_listed() {
+    let mut capture = Capture::new(64, 4096);
+    send(&mut capture, &ack(), (0, 1), 0, None);
+    send(&mut capture, &ack(), (1, 0), 0, Some(LostBy::Loss));
+    send(
+        &mut capture,
+        &raw(0, GAP_OWN, 0, 1, [1, 0], [0, 0]),
+        (1, 0),
+        0,
+        None,
+    );
+    send(&mut capture, &ack(), (1, 0), 0, None);
+    let all = Scope::All {
+        tier: TierFilter::Any,
+    };
+    let ack_type = MessageType::ALL
+        .iter()
+        .position(|&t| t == MessageType::Ack)
+        .unwrap();
+    let hidden_slot = 11 + 2 * MessageType::ALL.len();
+    capture.set_filter(Filter {
+        scope: all,
+        types: 0,
+        lost_only: false,
+        plain_acks_hidden: true,
+    });
+    capture.write_rows(0, 64);
+    let head = &capture.rows()[..HEAD_SLOTS];
+    // view length, listed, in scope, hidden
+    assert_eq!(
+        [head[2], head[8], head[9], head[hidden_slot]],
+        [2.0, 2.0, 4.0, 2.0]
+    );
+    assert_eq!(head[11 + ack_type], 3.0, "By type still counts every ack");
+    let listed: Vec<f64> = (0..2)
+        .map(|i| capture.rows()[HEAD_SLOTS + i * ROW_SLOTS])
+        .collect();
+    assert_eq!(listed, [2.0, 3.0], "the lost ack and the gap report");
+
+    // A message settling later is hidden or listed by the same rule.
+    send(&mut capture, &ack(), (0, 1), 1, None);
+    capture.write_rows(0, 64);
+    assert_eq!(capture.rows()[hidden_slot], 3.0);
+    assert_eq!(capture.rows()[2], 2.0);
+
+    capture.set_filter(Filter {
+        scope: all,
+        types: 0,
+        lost_only: false,
+        plain_acks_hidden: false,
+    });
+    capture.write_rows(0, 64);
+    assert_eq!([capture.rows()[2], capture.rows()[hidden_slot]], [5.0, 0.0]);
 }
 
 async fn step(tx: &mpsc::Sender<Command>, delta_ms: u64, until: StepUntil) -> EventBatch {

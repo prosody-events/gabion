@@ -302,6 +302,13 @@ nothing. Selecting a message decodes it then, with the library's own
 ack, its gap report, its repeat, its probe answer), found by bounded scans of
 the same pair's kept messages.
 
+Plain acks, an ack that carries nothing else and arrived, are left out of
+the list by default (`Filter::plain_acks_hidden`), so a Send's data is not
+pushed out of the eight rows by its acknowledgements. The capture still counts
+them By type and in the head, and the status line says how many are hidden
+and shows them in one press. A pair lists them, since its ladder draws each
+round trip, and so does asking for acks by type.
+
 Each message has one role, read once from its header (`MessageRole::of`), and
 riders for its other signals; the stage draws the role's mark: data an
 arrowhead, an answer a dot, an ask (probe, sweep request) a ring, a gap report

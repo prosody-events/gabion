@@ -29,14 +29,14 @@ async function boot(page: Page): Promise<void> {
  *  whether it was lost. */
 async function logMessages(page: Page): Promise<void> {
   await page.evaluate(() => {
-    type Logged = { seq: number; src: number; dst: number; role: string; lost: boolean };
+    type Logged = { seq: number; src: number; dst: number; role: string; riders: number; lost: boolean };
     const w = window as unknown as { logged: Logged[] };
     w.logged = [];
     const sim = window.sim!;
     const record = (batch: EventBatch): EventBatch => {
       for (const { kind } of batch.events) {
         if (kind.type === 'PacketSent' || kind.type === 'PacketDropped') {
-          w.logged.push({ seq: kind.seq, src: kind.src, dst: kind.dst, role: kind.role, lost: kind.type === 'PacketDropped' });
+          w.logged.push({ seq: kind.seq, src: kind.src, dst: kind.dst, role: kind.role, riders: kind.riders, lost: kind.type === 'PacketDropped' });
         }
       }
       return batch;
@@ -49,7 +49,13 @@ async function logMessages(page: Page): Promise<void> {
 }
 
 const logged = (page: Page) =>
-  page.evaluate(() => (window as unknown as { logged: { seq: number; src: number; dst: number; role: string; lost: boolean }[] }).logged);
+  page.evaluate(() => (window as unknown as { logged: Logged[] }).logged);
+
+type Logged = { seq: number; src: number; dst: number; role: string; riders: number; lost: boolean };
+
+/** An ack that carries nothing else and arrived: left out of the list by
+ *  default outside a pair. */
+const plain = (e: Logged): boolean => e.role === 'Ack' && e.riders === 0 && !e.lost;
 
 /** A60 and A65 in part: before a Send the empty state shows and By type
  *  shows only all messages, ack and gap report; after it, every message the
@@ -75,7 +81,8 @@ test('the first Send is listed message by message', async ({ page }) => {
   const events = await logged(page);
   expect(events.length, 'a Send makes messages').toBeGreaterThan(5);
   expect(events.map((e) => e.seq)).toEqual(events.map((_, i) => i + 1));
-  await expect(status(page)).toContainText(`${events.length} messages`);
+  const listed = events.filter((e) => !plain(e));
+  await expect(status(page)).toContainText(`${listed.length} messages`);
   await expect(page.locator('[data-field="count-all"]')).toHaveText(String(events.length));
   const own = events.filter((e) => e.role === 'OwnData').length;
   await expect(page.locator('[data-field="count-OwnData"]')).toHaveText(String(own));
@@ -87,8 +94,8 @@ test('the first Send is listed message by message', async ({ page }) => {
   const rows = page.locator('.messages .row.message');
   await expect(rows.first()).toBeVisible();
   const seqs = (await rows.evaluateAll((els) => els.map((el) => Number((el as HTMLElement).dataset.seq)))).sort((a, b) => a - b);
-  expect(seqs.at(-1)).toBe(events.length);
-  const last = events.at(-1)!;
+  const last = listed.at(-1)!;
+  expect(seqs.at(-1)).toBe(last.seq);
   await expect(page.locator(`.messages .row[data-seq="${last.seq}"] .message`)).toHaveAttribute(
     'aria-label',
     new RegExp(`^message ${last.seq}, [0-9.]+ seconds, node ${last.src} to node ${last.dst}, `),
@@ -295,4 +302,39 @@ test('the list holds still under the pointer', async ({ page }) => {
   await page.mouse.move(0, 0);
   await expect(page.locator('.list-box .newer')).toHaveCount(0);
   await expect.poll(newest).toBeGreaterThan(before);
+});
+
+/** Plain acks stay out of the list until asked for: the status counts them
+ *  and puts them back in one press, and a pair lists them for its ladder. */
+test('plain acks are hidden until asked for', async ({ page }) => {
+  await boot(page);
+  await tab(page, 'Messages').click();
+  await logMessages(page);
+  await send(page, 0);
+  await page.getByRole('button', { name: "Show every node's messages" }).click();
+  const events = await logged(page);
+  const acks = events.filter(plain);
+  expect(acks.length, 'a Send is acknowledged').toBeGreaterThan(0);
+  await expect(status(page)).toContainText(`${acks.length} plain acks hidden`);
+  const listed = () => page.locator('.messages .row.message').evaluateAll((els) => els.map((el) => Number((el as HTMLElement).dataset.seq)));
+  await expect(page.locator('.messages .row.message').first()).toBeVisible();
+  expect((await listed()).filter((seq) => acks.some((a) => a.seq === seq)), 'no plain ack is listed').toEqual([]);
+
+  await status(page).getByRole('button', { name: 'Show them' }).click();
+  await expect(status(page)).toContainText(`${events.length} messages`);
+  await expect.poll(async () => (await listed()).filter((seq) => acks.some((a) => a.seq === seq)).length).toBeGreaterThan(0);
+  await status(page).getByRole('button', { name: 'Hide plain acks' }).click();
+  await expect(status(page)).toContainText(`${acks.length} plain acks hidden`);
+
+  // A pair's ladder keeps its acks: each round trip shows both ways.
+  const [ack, data] = acks
+    .map((a) => [a, events.find((e) => e.role === 'OwnData' && e.src === a.dst && e.dst === a.src)] as const)
+    .find(([, d]) => d !== undefined)!;
+  if (data === undefined) throw new Error('an ack answers own data');
+  await page.locator('.by-type [data-type="OwnData"] button').click();
+  await page.locator(`.messages .row[data-seq="${data.seq}"]`).click();
+  await page.getByRole('button', { name: `See only node ${data.src} ↔ node ${data.dst}` }).click();
+  await page.getByRole('button', { name: 'Show every type' }).click();
+  await expect(page.locator(`.messages .row[data-seq="${ack.seq}"]`)).toBeVisible();
+  await expect(status(page).getByRole('button', { name: /plain acks/ })).toHaveCount(0);
 });
