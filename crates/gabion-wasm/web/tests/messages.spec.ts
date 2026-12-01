@@ -338,3 +338,22 @@ test('plain acks are hidden until asked for', async ({ page }) => {
   await expect(page.locator(`.messages .row[data-seq="${ack.seq}"]`)).toBeVisible();
   await expect(status(page).getByRole('button', { name: /plain acks/ })).toHaveCount(0);
 });
+
+/** A narrow pane gives the list five rows and the selected message the
+ *  rest; a wide one keeps eight. Selecting changes neither. */
+test('a narrow pane gives the message the room', async ({ page }) => {
+  for (const [width, rows] of [
+    [1100, 5],
+    [1440, 8],
+  ] as const) {
+    await page.setViewportSize({ width, height: 900 });
+    await boot(page);
+    await tab(page, 'Messages').click();
+    const list = page.locator('.messages .list');
+    await expect.poll(async () => (await list.boundingBox())!.height, `${width} px`).toBe(rows * 24);
+    await send(page, 0);
+    await page.locator('.messages .row.message').first().click();
+    await expect(page.locator('#message-title')).toBeVisible();
+    expect((await list.boundingBox())!.height, `${width} px: selecting keeps the list`).toBe(rows * 24);
+  }
+});

@@ -63,8 +63,7 @@
   } = $props();
 
   const ROW_PX = 24;
-  const VISIBLE = 8;
-  const WINDOW = Math.min(VISIBLE + 4, MAX_ROWS);
+  const WINDOW = Math.min(8 + 4, MAX_ROWS);
 
   const liveIds = $derived(new Set(nodes.map((n) => n.id)));
   const zoneOf = (id: number): string | undefined => {
@@ -96,6 +95,10 @@
   /** Below this content width the list drops its time column (the
    *  instant stays in each row's accessible name and the detail). */
   const NARROW = 300;
+  /** Rows the list shows: eight, or five in a narrow pane, where the
+   *  selected message's words wrap and need the room. It changes only with
+   *  the pane's width, never with what is selected. */
+  const visible = $derived(width < NARROW ? 5 : 8);
   /** The message column's width: the content less the columns before it and
    *  their 8 px gutters, as the grid lays them out. */
   const messageWidth = $derived(
@@ -117,7 +120,7 @@
   /** Read the newest window and scroll to it. */
   function follow(): void {
     const len = sim.messageRows(0, 0).rows[2];
-    const from = Math.max(len - VISIBLE, 0);
+    const from = Math.max(len - visible, 0);
     read(from);
     newer = 0;
     // Scroll once the list has grown to hold the new rows.
@@ -158,7 +161,7 @@
     if (following && !held) follow();
     else {
       const len = sim.messageRows(0, 0).rows[2];
-      newer = Math.max(len - (first + VISIBLE), 0);
+      newer = Math.max(len - (first + visible), 0);
       head = headOf(sim.messageRows(0, 0).rows);
     }
   };
@@ -214,8 +217,8 @@
         const next = messages[at < 0 ? (event.key === 'ArrowDown' ? 0 : messages.length - 1) : at + (event.key === 'ArrowDown' ? 1 : -1)];
         if (next !== undefined) {
           select(next.seq);
-          if (scroller !== undefined && (next.ordinal < first + 1 || next.ordinal >= first + VISIBLE - 1)) {
-            scroller.scrollTop = Math.max(next.ordinal - (event.key === 'ArrowDown' ? VISIBLE - 2 : 1), 0) * ROW_PX;
+          if (scroller !== undefined && (next.ordinal < first + 1 || next.ordinal >= first + visible - 1)) {
+            scroller.scrollTop = Math.max(next.ordinal - (event.key === 'ArrowDown' ? visible - 2 : 1), 0) * ROW_PX;
           }
         }
         return;
@@ -377,7 +380,7 @@
     onscroll={onScroll}
     onpointerenter={(e) => (held = e.pointerType === 'mouse')}
     onpointerleave={release}
-    style:height={`${VISIBLE * ROW_PX}px`}
+    style:height={`${visible * ROW_PX}px`}
   >
     <div
       class="grid"
@@ -515,7 +518,7 @@
       {#if head.total > head.kept} · the last <b>{fmtCount(head.kept)}</b> of <b>{fmtCount(head.total)}</b> are kept{/if}
       <!-- Plain acks are left out by default, so data stays in view; the
            status says how many and puts them back in one press. -->
-      {#if filter.plain_acks_hidden}
+      {#if filter.plain_acks_hidden && head.plainAcksHidden > 0}
         · <b>{fmtCount(head.plainAcksHidden)}</b> plain {head.plainAcksHidden === 1 ? 'ack' : 'acks'} hidden ·
         <button class="btn-tertiary" onclick={() => setView({ plainAcksHidden: false })}>Show them</button>
       {:else if pair === null && view.plainAcksHidden === false}
@@ -546,6 +549,8 @@
   .way-row {
     display: flex;
     flex-wrap: wrap;
+    align-items: flex-start;
+    align-content: flex-start;
     gap: var(--gap-sm);
     min-height: 28px;
   }
@@ -817,6 +822,12 @@
   @container messages (width < 340px) {
     .way-row {
       min-height: 64px;
+    }
+
+    /* The status's words wrap here; two lines kept whatever it says, so the
+       message above never loses or gains room as it changes. */
+    .status {
+      min-height: 32px;
     }
   }
 
